@@ -29,11 +29,7 @@ impl Action {
     }
 
     fn supported(self) -> bool {
-        match self {
-            Self::Copy | Self::Edit => true,
-            Self::CopyText => crate::text_capture::SUPPORTED,
-            Self::Pin => crate::pinned_screenshots::available(),
-        }
+        matches!(self, Self::Copy)
     }
 
     pub fn label(self) -> &'static str {

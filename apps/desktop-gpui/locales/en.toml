@@ -571,7 +571,7 @@ screenshot_display = "Screenshot display"
 screenshot_window = "Screenshot window"
 start_instant = "Start Instant recording"
 start_selected = "Start in selected mode"
-start_studio = "Start Studio recording"
+start_studio = "Toggle Studio recording"
 stop = "Stop recording"
 toggle_drawing = "Draw on screen"
 

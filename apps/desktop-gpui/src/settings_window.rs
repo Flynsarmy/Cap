@@ -112,16 +112,8 @@ impl Page {
         Page::Shortcuts,
         Page::Cli,
         Page::Recordings,
-        Page::Screenshots,
-        Page::Annotate,
-        Page::Meetings,
         Page::Automations,
-        Page::Transcription,
-        Page::Integrations,
-        Page::License,
         Page::Experimental,
-        Page::Feedback,
-        Page::Changelog,
     ];
 
     /// The `name` field. Note "Shortcuts" for the `hotkeys` route -- the label
@@ -2305,9 +2297,7 @@ impl SettingsWindow {
                         window.start_window_move();
                     }),
             )
-            .child(self.render_profile(cx))
             .child(self.render_nav(cx))
-            .child(self.render_account(cx))
     }
 
     fn render_profile(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2849,8 +2839,11 @@ impl SettingsWindow {
 
         let children = if empty_library {
             vec![
-                self.empty_library_message(Page::Recordings.icon(), tr::settings::recordings::empty_library())
-                    .into_any_element(),
+                self.empty_library_message(
+                    Page::Recordings.icon(),
+                    tr::settings::recordings::empty_library(),
+                )
+                .into_any_element(),
             ]
         } else {
             vec![
@@ -3632,16 +3625,6 @@ impl SettingsWindow {
         let mut actions = div().flex().flex_row().items_center().gap(px(8.));
 
         if mode == RecordingMode::Studio {
-            if let Some(link) = sharing.clone() {
-                actions = actions.child(self.row_button(
-                    "recording-link",
-                    "icons/link.svg",
-                    tr::settings::recordings::open_link(),
-                    false,
-                    cx,
-                    move |_this, _window, cx| cx.open_url(&link),
-                ));
-            }
             let editor_path = path.clone();
             actions = actions.child(self.row_button(
                 "recording-edit",
@@ -3794,12 +3777,8 @@ impl SettingsWindow {
             self.render_excluded_windows(cx).into_any_element()
         }));
         sections.extend([
-            self.render_updates(cx).into_any_element(),
-            self.render_self_host(window, cx).into_any_element(),
-            self.render_privacy(cx).into_any_element(),
             self.render_url_api(cx),
             self.render_other(cx).into_any_element(),
-            self.render_screenshots_settings(cx),
         ]);
         sections
     }
@@ -4130,41 +4109,7 @@ impl SettingsWindow {
     }
 
     fn render_recording_quality(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        vec![
-            self.render_studio_quality(cx).into_any_element(),
-            self.render_instant_quality(cx).into_any_element(),
-            self.section(
-                tr::settings::quality::sharing::title(),
-                None,
-                None,
-                vec![
-                    self.rows(vec![
-                        self.setting_row(
-                            tr::settings::quality::sharing::auto_open(),
-                            Some(tr::settings::quality::sharing::auto_open_description()),
-                            self.toggle(
-                                "auto-open-links",
-                                tr::settings::quality::sharing::auto_open(),
-                                !self.settings.disable_auto_open_links,
-                                cx,
-                                |this, cx| {
-                                    this.settings.disable_auto_open_links =
-                                        !this.settings.disable_auto_open_links;
-                                    this.write_bool(
-                                        "disableAutoOpenLinks",
-                                        this.settings.disable_auto_open_links,
-                                        cx,
-                                    );
-                                },
-                            )
-                            .into_any_element(),
-                        ),
-                    ])
-                    .into_any_element(),
-                ],
-            )
-            .into_any_element(),
-        ]
+        vec![self.render_studio_quality(cx).into_any_element()]
     }
 
     fn instant_resolution_locked(&self, resolution: u32) -> bool {
@@ -6200,8 +6145,8 @@ fn shows_main_window_start_row() -> bool {
     cfg!(any(target_os = "macos", windows))
 }
 
-mod screenshot_output_page;
 mod annotate_page;
+mod screenshot_output_page;
 
 /// Pairs each listed screenshot with the image its row already had, when that
 /// image is of the same thumbnail file and version (an edit saved since makes
@@ -6256,7 +6201,6 @@ fn bitrate_mbps_at(fraction: f32) -> u32 {
         store::MAX_STUDIO_VIDEO_BITRATE_MBPS,
     )
 }
-
 
 /// Linux names the tray plainly when the desktop has none (GNOME without
 /// the AppIndicator extension), so a missing icon is never a mystery.

@@ -395,16 +395,13 @@ fn settings_shortcut_allowed(idle: bool, onboarding_open: bool, hotkeys_paused: 
 ///
 /// One-to-one with `build_macos_app_menu`, including the empty Help submenu
 /// (`Submenu::with_id_and_items(.., HELP_SUBMENU_ID, "Help", true, &[])`).
-pub fn build_menus(update_status: &updates::UpdateStatus, settings_enabled: bool) -> Vec<Menu> {
-    let update_row = UpdateRow::of(update_status);
-
+pub fn build_menus(_update_status: &updates::UpdateStatus, settings_enabled: bool) -> Vec<Menu> {
     vec![
         Menu {
             name: APP_NAME.into(),
             disabled: false,
             items: vec![
                 MenuItem::action(tr::menu::app::about(), About),
-                MenuItem::action(update_row.title, CheckForUpdate).disabled(!update_row.enabled),
                 MenuItem::separator(),
                 MenuItem::action(tr::menu::app::settings(), OpenSettings)
                     .disabled(!settings_enabled),
@@ -497,23 +494,6 @@ pub fn build_menus(update_status: &updates::UpdateStatus, settings_enabled: bool
                 MenuItem::action(tr::menu::window::zoom(), Zoom),
                 MenuItem::separator(),
                 MenuItem::action(tr::menu::window::close_window(), CloseWindow),
-            ],
-        },
-        Menu {
-            name: tr::menu::help::title().into(),
-            disabled: false,
-            items: vec![
-                MenuItem::action(tr::menu::help::feedback(), HelpFeedback),
-                MenuItem::separator(),
-                MenuItem::action(tr::menu::help::changelog(), Changelog),
-                MenuItem::separator(),
-                MenuItem::action(tr::menu::help::dashboard(), HelpDashboard),
-                MenuItem::action(tr::menu::help::documentation(), HelpDocs),
-                MenuItem::action(tr::menu::help::faq(), HelpFaq),
-                MenuItem::action(tr::menu::help::self_hosting(), HelpSelfHosting),
-                MenuItem::action(tr::menu::help::help_center(), HelpCenter),
-                MenuItem::action(tr::menu::help::system_status(), HelpStatus),
-                MenuItem::action(tr::menu::help::discord(), HelpDiscord),
             ],
         },
     ]

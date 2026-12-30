@@ -72,15 +72,12 @@ pub const NEW_NOTE_HOTKEY: &str = "newNote";
 pub const CAPTURE_TEXT_WITH_LINE_BREAKS_HOTKEY: &str = "captureTextWithLineBreaks";
 pub const CAPTURE_TEXT_WITHOUT_LINE_BREAKS_HOTKEY: &str = "captureTextWithoutLineBreaks";
 
-
-const ACTION_KEYS: [(&str, HotkeyAction); 24] = [
+const ACTION_KEYS: [(&str, HotkeyAction); 11] = [
     ("startRecording", HotkeyAction::StartRecording),
     ("startStudioRecording", HotkeyAction::StartStudioRecording),
-    ("startInstantRecording", HotkeyAction::StartInstantRecording),
     ("stopRecording", HotkeyAction::StopRecording),
     ("restartRecording", HotkeyAction::RestartRecording),
     ("togglePauseRecording", HotkeyAction::TogglePauseRecording),
-    ("cycleRecordingMode", HotkeyAction::CycleRecordingMode),
     ("openRecordingPicker", HotkeyAction::OpenRecordingPicker),
     (
         "openRecordingPickerDisplay",
@@ -94,48 +91,19 @@ const ACTION_KEYS: [(&str, HotkeyAction); 24] = [
         "openRecordingPickerArea",
         HotkeyAction::OpenRecordingPickerArea,
     ),
-    ("screenshotDisplay", HotkeyAction::ScreenshotDisplay),
-    ("screenshotWindow", HotkeyAction::ScreenshotWindow),
-    ("screenshotArea", HotkeyAction::ScreenshotArea),
     (
         store::RECORDING_MARKER_HOTKEY,
         HotkeyAction::AddRecordingMarker,
     ),
     (store::DRAW_HOTKEY, HotkeyAction::ToggleDrawing),
-    (MEETING_TOGGLE_HOTKEY, HotkeyAction::ToggleMeetingNotes),
-    (MEETING_OPEN_HOTKEY, HotkeyAction::OpenMeetingNotes),
-    (NEW_NOTE_HOTKEY, HotkeyAction::NewNote),
-    (
-        CAPTURE_TEXT_WITH_LINE_BREAKS_HOTKEY,
-        HotkeyAction::CaptureTextWithLineBreaks,
-    ),
-    (
-        CAPTURE_TEXT_WITHOUT_LINE_BREAKS_HOTKEY,
-        HotkeyAction::CaptureTextWithoutLineBreaks,
-    ),
-    (
-        crate::pinned_screenshots::PIN_LAST_HOTKEY,
-        HotkeyAction::PinLastScreenshot,
-    ),
-    (
-        crate::pinned_screenshots::TOGGLE_PINS_HOTKEY,
-        HotkeyAction::TogglePinsVisibility,
-    ),
-    (
-        crate::pinned_screenshots::CLOSE_ALL_PINS_HOTKEY,
-        HotkeyAction::CloseAllPins,
-    ),
 ];
 
 impl HotkeyAction {
-    /// `#[serde(other)] Other` over there: a newer app's action survives in
-    /// the store and registers nothing here.
     pub(crate) fn from_store_key(key: &str) -> Option<Self> {
         ACTION_KEYS
             .iter()
             .find(|(stored, _)| *stored == key)
             .map(|(_, action)| *action)
-            .or_else(|| crate::screenshot_entry::ShotAction::from_store_key(key).map(Self::Shot))
     }
 
     /// The shortcut behind a screenshot slot: the older three keep their
@@ -170,6 +138,7 @@ impl HotkeyAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ModePlan {
     Start(Mode),
+    ToggleStudio,
     Picker(TargetType, Mode),
     Capture,
     Select(Mode),
@@ -179,7 +148,7 @@ pub(crate) enum ModePlan {
 pub(crate) fn mode_plan(action: HotkeyAction, selected: Mode) -> ModePlan {
     match action {
         HotkeyAction::StartRecording => ModePlan::Start(selected),
-        HotkeyAction::StartStudioRecording => ModePlan::Start(Mode::Studio),
+        HotkeyAction::StartStudioRecording => ModePlan::ToggleStudio,
         HotkeyAction::StartInstantRecording => ModePlan::Start(Mode::Instant),
         HotkeyAction::OpenRecordingPickerDisplay => {
             ModePlan::Picker(TargetType::Display, selected.for_recording())
@@ -192,8 +161,7 @@ pub(crate) fn mode_plan(action: HotkeyAction, selected: Mode) -> ModePlan {
         }
         HotkeyAction::ScreenshotArea => ModePlan::Picker(TargetType::Area, Mode::Screenshot),
         HotkeyAction::ScreenshotWindow => ModePlan::Picker(TargetType::Window, Mode::Screenshot),
-        HotkeyAction::ScreenshotDisplay
-        | HotkeyAction::Shot(_) => ModePlan::Capture,
+        HotkeyAction::ScreenshotDisplay | HotkeyAction::Shot(_) => ModePlan::Capture,
         HotkeyAction::CycleRecordingMode => ModePlan::Select(match selected {
             Mode::Studio => Mode::Instant,
             Mode::Instant => Mode::Screenshot,
@@ -362,7 +330,10 @@ pub fn hold(keys: &[HotKey], cx: &mut App) -> Vec<HotKey> {
             .bindings
             .iter()
             .any(|(existing, _)| existing.id() == key.id())
-            || hotkeys.held.iter().any(|existing| existing.id() == key.id());
+            || hotkeys
+                .held
+                .iter()
+                .any(|existing| existing.id() == key.id());
         if taken {
             continue;
         }
@@ -1503,9 +1474,27 @@ fn dispatch(action: HotkeyAction, pressed_at: std::time::Instant, cx: &mut App) 
 fn dispatch_capture(action: HotkeyAction, pressed_at: std::time::Instant, cx: &mut App) {
     match mode_plan(action, selected_mode(action, cx)) {
         ModePlan::Start(mode) => start_from_hotkey(mode, cx),
+        ModePlan::ToggleStudio => toggle_studio_from_hotkey(cx),
         ModePlan::Picker(kind, mode) => app_windows::arm_picker(kind, mode, cx),
         ModePlan::Select(mode) => app_windows::set_recording_mode(mode, cx),
         ModePlan::Capture | ModePlan::Unrelated => dispatch_without_mode(action, pressed_at, cx),
+    }
+}
+
+fn toggle_studio_from_hotkey(cx: &mut App) {
+    let session = RecordingSession::global(cx);
+    let phase = session.read(cx).phase;
+    match phase {
+        Phase::Stopping => {}
+        Phase::Starting | Phase::Recording { .. } => {
+            session.update(cx, |session, cx| session.stop(cx));
+        }
+        Phase::Idle if app_windows::preparing_recording(cx) => {
+            crate::deeplink::stop_recording(cx);
+        }
+        Phase::Idle => {
+            start_from_hotkey(Mode::Studio, cx);
+        }
     }
 }
 
@@ -1654,17 +1643,18 @@ fn microphone_available(name: &str) -> bool {
 fn start_from_hotkey(mode: Mode, cx: &mut App) {
     let main = cx.global::<app_windows::AppWindows>().main;
     let screenshot = mode == Mode::Screenshot;
-    let armed = main
-        .read(cx)
-        .ok()
-        .and_then(|view| view.armed_target())
-        .filter(|target| {
-            !(screenshot
-                && matches!(
-                    target,
-                    ScreenCaptureTarget::CameraOnly | ScreenCaptureTarget::AudioOnly
-                ))
-        });
+    let armed = app_windows::selected_area_target(cx).or_else(|| {
+        main.read(cx)
+            .ok()
+            .and_then(|view| view.armed_target())
+            .filter(|target| {
+                !(screenshot
+                    && matches!(
+                        target,
+                        ScreenCaptureTarget::CameraOnly | ScreenCaptureTarget::AudioOnly
+                    ))
+            })
+    });
     let stored = stored_target();
 
     // `is_recording_active_or_pending` (`hotkeys.rs:162-170` over there): an
@@ -2096,8 +2086,7 @@ mod tests {
                     HotkeyAction::ScreenshotWindow => {
                         ModePlan::Picker(TargetType::Window, Mode::Screenshot)
                     }
-                    HotkeyAction::ScreenshotDisplay
-                    | HotkeyAction::Shot(_) => ModePlan::Capture,
+                    HotkeyAction::ScreenshotDisplay | HotkeyAction::Shot(_) => ModePlan::Capture,
                     HotkeyAction::CycleRecordingMode => ModePlan::Select(match selected {
                         Mode::Studio => Mode::Instant,
                         Mode::Instant => Mode::Screenshot,

@@ -21,8 +21,8 @@ mod camera_loading;
 mod camera_picture;
 mod camera_window;
 mod caption_export;
-mod capture_overlay;
 mod capture_history;
+mod capture_overlay;
 mod capture_wallpaper;
 mod controls_window;
 mod crash_capture;
@@ -75,20 +75,20 @@ mod library;
 mod library_window;
 #[cfg(target_os = "linux")]
 mod linux_app_menu;
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-mod linux_dialog;
 #[cfg(target_os = "linux")]
 mod linux_close_key;
-#[cfg(target_os = "linux")]
-mod linux_display;
-#[cfg(target_os = "linux")]
-mod linux_controls_place;
 #[cfg(target_os = "linux")]
 mod linux_controls_gnome;
 #[cfg(target_os = "linux")]
 mod linux_controls_kwin;
 #[cfg(target_os = "linux")]
+mod linux_controls_place;
+#[cfg(target_os = "linux")]
 mod linux_controls_x11;
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+mod linux_dialog;
+#[cfg(target_os = "linux")]
+mod linux_display;
 #[cfg(target_os = "linux")]
 mod linux_hand_off;
 #[cfg(target_os = "linux")]
@@ -117,7 +117,10 @@ mod meetings;
 mod meetings_ui;
 mod menus;
 mod mode_select_window;
-#[allow(dead_code, reason = "shared by the screenshot features as they adopt it")]
+#[allow(
+    dead_code,
+    reason = "shared by the screenshot features as they adopt it"
+)]
 mod motion;
 mod notch_crop;
 mod notifications;
@@ -125,6 +128,8 @@ mod onboarding_audio;
 mod onboarding_doodles;
 mod onboarding_window;
 mod overlay_backdrop;
+#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
+mod parakeet_split;
 mod permission_guide;
 mod permission_help;
 mod permissions;
@@ -138,16 +143,16 @@ mod picker_ui_benchmark;
 mod pinned_screenshots;
 mod platform;
 mod power;
-mod print_screen;
 mod presets;
+mod print_screen;
 mod project_save;
 mod recording;
 mod recording_options;
 mod recordings_overlay;
 mod screenshot;
 mod screenshot_annotations;
-mod screenshot_card;
 mod screenshot_canvas;
+mod screenshot_card;
 mod screenshot_crop;
 mod screenshot_editor;
 mod screenshot_entry;
@@ -180,8 +185,6 @@ mod teleprompter_window;
 mod text_capture;
 mod theme;
 mod transcript;
-#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-mod parakeet_split;
 mod transcription;
 mod tray;
 mod ui;
@@ -193,15 +196,15 @@ mod url_commands;
 #[cfg(target_os = "linux")]
 mod wayland_clipboard;
 #[cfg(target_os = "linux")]
+mod wayland_cursor_grant;
+#[cfg(target_os = "linux")]
+mod wayland_drag;
+#[cfg(target_os = "linux")]
 mod wayland_shortcuts;
 mod window_arrange;
 mod window_shot;
 #[cfg(target_os = "linux")]
-mod wayland_drag;
-#[cfg(target_os = "linux")]
 mod x11_drag;
-#[cfg(target_os = "linux")]
-mod wayland_cursor_grant;
 #[cfg(target_os = "linux")]
 mod x11_query;
 
@@ -418,38 +421,15 @@ fn after_first_frame(window: &mut gpui::Window, cx: &mut gpui::App) {
 /// global shortcuts, so nothing can start a capture before they are done.
 fn capture_startup(cx: &mut gpui::App) {
     let started = std::time::Instant::now();
-    crate::screenshot_card::settings::migrate();
-    crate::capture_overlay::seed_defaults();
-    screenshot_output::migrate_settings();
-    window_shot::seed_existing_users();
-    notch_crop::seed_existing_users();
-    screenshot_entry::migrate_stored_shortcuts();
-    desktop_icons::init(cx);
-    screenshot_wiring::init(cx);
-    screenshot_canvas::output::register_save_hook(screenshot_output::save_image, cx);
-    screenshot_canvas::stale_edit::init(cx);
-    screenshot_canvas::output::register_pin_hook(pinned_screenshots::pin_screenshot, cx);
-    // The editor's Done: an open card or pin of the capture shows the edit.
-    crate::screenshot_canvas::output::register_card_hook(crate::screenshot_wiring::editor_done, cx);
     if !std::env::var("CAP_GPUI_NO_TRAY").is_ok_and(|v| v == "1") {
         tray::init(cx);
     }
-    // The store's global shortcuts, after the registry they dispatch into.
     hotkeys::init(cx);
-    crate::deeplink::screenshot_entries_ready();
     tracing::info!(
         elapsed_ms = started.elapsed().as_millis() as u64,
         "capture startup done"
     );
-    // `CAP_GPUI_AUTO_TRAY` / `CAP_GPUI_TRAY_DUMP`: the tray's harness path.
     tray::drive_from_env(cx);
-    window_shot::drive_from_env(cx);
-    // `CAP_GPUI_AUTO_PIN` / `CAP_GPUI_AUTO_PIN_STEPS`: pinned screenshots.
-    pinned_screenshots::drive_from_env(cx);
-    #[cfg(debug_assertions)]
-    capture_history::drive_from_env(cx);
-    #[cfg(debug_assertions)]
-    scrolling_capture::drive_from_env(cx);
 }
 
 fn main() {
@@ -463,13 +443,6 @@ fn main() {
     #[cfg(target_os = "linux")]
     if let Some(status) = single_instance::stop_review::run_from_args() {
         std::process::exit(status);
-    }
-
-    // A copy of Cap started to read one image's text does only that and exits,
-    // so Vision's model never stays in the app's own process.
-    #[cfg(target_os = "macos")]
-    if let Some(code) = text_capture::run_recognition_child() {
-        std::process::exit(code);
     }
 
     #[cfg(target_os = "linux")]
@@ -549,11 +522,6 @@ fn main() {
         dock_icon
     });
     platform::install_url_scheme_handler();
-    for argument in std::env::args().skip(1) {
-        if argument.contains("token") || argument.contains("api_key") {
-            crate::auth::submit_deep_link(&argument);
-        }
-    }
 
     let runtime = app_runtime();
     // Before gpui exists: its appearance read is a portal call, and the
@@ -608,11 +576,9 @@ fn main() {
         // binding consumes the keystroke before any `on_key_down` listener on
         // the path runs (`gpui/src/window.rs:5280-5296`).
         ui::bind_text_input_keys(cx);
-        cap_notes_ui::bind_keys(cx);
-        crate::meetings_ui::documents::bind_keys(cx);
         let general_settings = crate::store::GeneralSettings::load();
         crate::i18n::init(general_settings.ui_language.as_deref());
-        crate::streaming_mode::init(general_settings.streaming_mode);
+        crate::streaming_mode::init(false);
         crate::theme::init(general_settings.theme, cx);
         platform::follow_system_reduce_motion(cx);
         keylat::install(cx);
@@ -621,8 +587,6 @@ fn main() {
         crate::sign_in::SignIn::init(cx);
         crate::feeds::Feeds::init(cx);
         crate::media_access::MediaAccess::init(cx);
-        crate::meetings::Meetings::init(cx);
-        crate::meetings_ui::init(cx);
         crate::target_overlay::TargetSelect::init(cx);
 
         let dev_restore = dev_restore::load();
@@ -711,11 +675,6 @@ fn main() {
             crash_capture::mark_clean_exit();
         })
         .detach();
-        cx.on_app_quit(|_| {
-            screenshot_tools::flush_saves();
-            async {}
-        })
-        .detach();
 
         app_windows::init(window_handle, session, cx);
         // A login launch starts in the background when a tray can show Cap's
@@ -760,10 +719,7 @@ fn main() {
         cx.background_executor()
             .spawn(async { screenshot_canvas::output::sweep_temp_pngs() })
             .detach();
-        updates::schedule_startup_check(cx);
         app_windows::schedule_launch_render_warmup(cx);
-        upload::queue::init(cx);
-        upload::instant_cleanup::init(cx);
         automation::init(cx);
 
         // The app menu (and with it ⌘W/⌘M/⌘Q) and the status-bar item. Both
@@ -798,8 +754,6 @@ fn main() {
             })
             .detach();
         }
-        #[cfg(debug_assertions)]
-        text_capture::demo::drive_from_env(cx);
         // `CAP_GPUI_AUTO_CLOSE=settings|main:<secs>`: run the ⌘W body against
         // that window after a delay -- exercises the exact deferred close path
         // without synthetic keypresses (which race whatever the user has
@@ -1084,7 +1038,9 @@ fn main() {
             && !target.is_empty()
         {
             match resolve_auto_screenshot_editor(&target) {
-                Some(path) if std::env::var_os("CAP_GPUI_AUTO_SCREENSHOT_EDITOR_NO_DONE").is_some() => {
+                Some(path)
+                    if std::env::var_os("CAP_GPUI_AUTO_SCREENSHOT_EDITOR_NO_DONE").is_some() =>
+                {
                     app_windows::open_screenshot_editor_without_done(path, cx)
                 }
                 Some(path) => app_windows::open_screenshot_editor(path, cx),

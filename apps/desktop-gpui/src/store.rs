@@ -1783,12 +1783,16 @@ pub fn install_profiles() -> [(&'static str, Map<String, Value>, bool); 3] {
         ("fresh", Map::new(), false),
         (
             "onboarded",
-            section(serde_json::json!({ "hasCompletedStartup": true, "hasCompletedOnboarding": true })),
+            section(
+                serde_json::json!({ "hasCompletedStartup": true, "hasCompletedOnboarding": true }),
+            ),
             true,
         ),
         (
             "started, not onboarded",
-            section(serde_json::json!({ "hasCompletedStartup": true, "hasCompletedOnboarding": false })),
+            section(
+                serde_json::json!({ "hasCompletedStartup": true, "hasCompletedOnboarding": false }),
+            ),
             true,
         ),
     ]
@@ -1987,7 +1991,7 @@ impl GeneralSettings {
             update_channel: enum_at(general, "updateChannel"),
             update_download_policy: enum_at(general, "updateDownloadPolicy"),
             server_url: string_at(general, "serverUrl", DEFAULT_SERVER_URL),
-            enable_telemetry: bool_at(general, "enableTelemetry", true),
+            enable_telemetry: false,
             editor_preview_quality: EditorPreviewQuality::from_general(general),
             editor_preview_speed: general
                 .get(EDITOR_PREVIEW_SPEED_KEY)

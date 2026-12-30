@@ -78,25 +78,6 @@ pub fn entries(target: &Target, active: Option<&Path>) -> Vec<Entry<Action>> {
                     Action::OpenLink,
                 ));
             }
-            // Linux: the copy when a recording stops can fail where no Cap
-            // window can take focus, so the menu offers it too.
-            #[cfg(target_os = "linux")]
-            if item.sharing.is_some() {
-                entries.push(Entry::new(
-                    tr::recordings_overlay::copy_link(),
-                    Action::CopyLink,
-                ));
-            }
-            if item
-                .upload
-                .as_ref()
-                .is_some_and(crate::upload::queue::UploadState::can_retry)
-            {
-                entries.push(Entry::new(
-                    tr::settings::recordings::retry_upload(),
-                    Action::RetryUpload,
-                ));
-            }
             if item.audio_only {
                 entries.push(Entry::new(tr::library::save_audio(), Action::SaveAudio));
             }

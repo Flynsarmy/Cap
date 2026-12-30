@@ -25,30 +25,16 @@ pub const STORE_KEY: &str = "streamingMode";
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
 pub fn enabled() -> bool {
-    ENABLED.load(Ordering::Relaxed)
+    false
 }
 
-pub fn init(on: bool) {
-    ENABLED.store(on, Ordering::Relaxed);
+pub fn init(_on: bool) {
+    ENABLED.store(false, Ordering::Relaxed);
 }
 
-/// Persist and apply. Settings, the tray and the menu bar all come through
-/// here so every switch reaches every window the same way.
-pub fn set(on: bool, cx: &mut App) {
-    if !crate::store::set_store_setting(
-        crate::store::GENERAL_SETTINGS,
-        STORE_KEY,
-        serde_json::Value::Bool(on),
-    ) {
-        tracing::warn!("streaming mode not saved");
-        return;
-    }
-    apply(on, cx);
-}
+pub fn set(_on: bool, _cx: &mut App) {}
 
-pub fn toggle(cx: &mut App) {
-    set(!enabled(), cx);
-}
+pub fn toggle(_cx: &mut App) {}
 
 fn apply(on: bool, cx: &mut App) {
     if ENABLED.swap(on, Ordering::Relaxed) == on {

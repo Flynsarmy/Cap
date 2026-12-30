@@ -1011,16 +1011,13 @@ impl SettingsWindow {
 
 const SCREENSHOT_SHORTCUTS: [&str; 3] = ["screenshotArea", "screenshotWindow", "screenshotDisplay"];
 
-
-const RECORDING_SHORTCUTS: [&str; 8] = [
+const RECORDING_SHORTCUTS: [&str; 6] = [
     "startRecording",
     "startStudioRecording",
-    "startInstantRecording",
     "openRecordingPickerArea",
     "openRecordingPickerWindow",
     "openRecordingPickerDisplay",
     "openRecordingPicker",
-    "cycleRecordingMode",
 ];
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -1069,15 +1066,10 @@ fn pin_shortcuts() -> &'static [&'static str] {
 const SHORTCUT_SAVED_NOTICE: std::time::Duration = std::time::Duration::from_secs(6);
 
 fn page_shortcuts() -> impl Iterator<Item = &'static str> {
-    SCREENSHOT_SHORTCUTS
+    RECORDING_SHORTCUTS
         .iter()
-        .chain(RECORDING_SHORTCUTS.iter())
         .chain(WHILE_RECORDING_SHORTCUTS.iter())
-        .chain(MEETING_SHORTCUTS.iter())
-        .chain(TEXT_CAPTURE_SHORTCUTS.iter())
-        .chain(pin_shortcuts().iter())
         .copied()
-        .chain(new_screenshot_shortcuts())
 }
 
 /// The screenshot slots after the first three, for this platform.
@@ -1315,14 +1307,16 @@ pub(crate) fn shortcut_label(action: &str) -> &'static str {
             tr::text_capture::shortcuts::without_line_breaks()
         }
         crate::pinned_screenshots::PIN_LAST_HOTKEY => tr::pinned_screenshots::shortcuts::pin_last(),
-        crate::pinned_screenshots::TOGGLE_PINS_HOTKEY => tr::pinned_screenshots::shortcuts::toggle(),
+        crate::pinned_screenshots::TOGGLE_PINS_HOTKEY => {
+            tr::pinned_screenshots::shortcuts::toggle()
+        }
         crate::pinned_screenshots::CLOSE_ALL_PINS_HOTKEY => {
             tr::pinned_screenshots::shortcuts::close_all()
         }
-        other => crate::screenshot_entry::ShotAction::from_store_key(other).map_or_else(
-            tr::settings::shortcuts::label::fallback,
-            |action| action.settings_label(),
-        ),
+        other => crate::screenshot_entry::ShotAction::from_store_key(other)
+            .map_or_else(tr::settings::shortcuts::label::fallback, |action| {
+                action.settings_label()
+            }),
     }
 }
 
@@ -2001,53 +1995,11 @@ impl SettingsWindow {
                 .collect::<Vec<_>>()
         };
 
-        use crate::screenshot_entry::{
-            SETTINGS_AFTER_RECORDING, SETTINGS_GENERAL, SETTINGS_SCREENSHOTS,
-        };
-        let general = rows_for(&shot_card_keys(SETTINGS_GENERAL.cards[0]), cx);
-        #[cfg(target_os = "linux")]
-        let general = {
-            // It covers every shortcut the desktop takes, so it leads the page.
-            let mut general = general;
-            if !searching && let Some(state) = crate::wayland_shortcuts::state(cx) {
-                general.insert(0, self.render_wayland_shortcuts_notice(state, cx));
-            }
-            general
-        };
-        let mut screenshots = Vec::new();
-        if !searching
-            && crate::screenshot_shortcuts::any_binding_owned_by_macos(&self.pages.hotkeys)
-        {
-            screenshots.push(self.render_macos_shortcuts_notice(cx));
-        }
-        screenshots.extend(rows_for(&shot_card_keys(SETTINGS_SCREENSHOTS[0]), cx));
-        let screenshot_combos = rows_for(&shot_card_keys(SETTINGS_SCREENSHOTS[1]), cx);
-        let later: Vec<(&'static str, &'static str, Vec<gpui::AnyElement>)> =
-            SETTINGS_AFTER_RECORDING
-                .iter()
-                .map(|group| {
-                    (
-                        (group.title)(),
-                        group.id,
-                        rows_for(&shot_card_keys(group.cards[0]), cx),
-                    )
-                })
-                .collect();
         if searching {
-            let mut rows = general;
-            rows.extend(screenshots);
-            rows.extend(screenshot_combos);
-            rows.extend(rows_for(&RECORDING_SHORTCUTS, cx));
-            rows.extend(later.into_iter().flat_map(|(_, _, rows)| rows));
+            let mut rows = rows_for(&RECORDING_SHORTCUTS, cx);
             rows.extend(rows_for(WHILE_RECORDING_SHORTCUTS, cx));
-            if crate::meetings_ui::live::settings(cx).is_some_and(|settings| settings.enabled) {
-                rows.extend(rows_for(&MEETING_SHORTCUTS, cx));
-            }
             return self.render_shortcut_search_results(rows, cx);
         }
-        // What happens after a screenshot is set in one place, General ›
-        // After capture; this row leads there.
-        let screenshot_outcome = vec![self.render_after_capture_link(cx)];
 
         let mut recording = rows_for(&RECORDING_SHORTCUTS, cx);
         recording.push(
@@ -2068,29 +2020,6 @@ impl SettingsWindow {
                     if let Some((value, _)) = STUDIO_OUTCOMES.get(index) {
                         this.settings.post_studio_recording_behaviour = *value;
                         this.write_enum("postStudioRecordingBehaviour", *value, cx);
-                    }
-                },
-                cx,
-            ),
-        );
-        recording.push(
-            self.render_outcome_panel(
-                "outcome-instant",
-                tr::settings::shortcuts::after_instant::title(),
-                tr::settings::shortcuts::after_instant::hint(),
-                &INSTANT_OUTCOMES
-                    .iter()
-                    .map(|(value, option)| {
-                        (*option, *value == self.settings.post_instant_behaviour())
-                    })
-                    .collect::<Vec<_>>(),
-                |this, index, cx| {
-                    if let Some((value, _)) = INSTANT_OUTCOMES.get(index) {
-                        let (disable_open, show_main) = value.store_values();
-                        this.settings.disable_auto_open_links = disable_open;
-                        this.settings.show_main_window_after_instant = Some(show_main);
-                        this.write_bool("disableAutoOpenLinks", disable_open, cx);
-                        this.write_bool(store::SHOW_MAIN_WINDOW_AFTER_INSTANT_KEY, show_main, cx);
                     }
                 },
                 cx,
@@ -2163,27 +2092,6 @@ impl SettingsWindow {
         let mut sections = vec![
             self.render_shortcut_search(),
             self.section(
-                (SETTINGS_GENERAL.title)(),
-                None,
-                None,
-                vec![card("shortcuts-general", general, cx)],
-            )
-            .into_any_element(),
-            div()
-                .id("shortcuts-screenshots-section")
-                .anchor_scroll(Some(self.screenshot_shortcuts_anchor.clone()))
-                .child(self.section(
-                    tr::settings::shortcuts::screenshots_title(),
-                    Some(tr::settings::shortcuts::screenshots_description()),
-                    None,
-                    vec![
-                        card("shortcuts-screenshots", screenshots, cx),
-                        card("shortcuts-screenshot-combos", screenshot_combos, cx),
-                        card("shortcuts-screenshot-outcome", screenshot_outcome, cx),
-                    ],
-                ))
-                .into_any_element(),
-            self.section(
                 tr::settings::shortcuts::recording_title(),
                 Some(tr::settings::shortcuts::recording_description()),
                 None,
@@ -2191,16 +2099,6 @@ impl SettingsWindow {
             )
             .into_any_element(),
         ];
-        // Each group carries its own card id, so none can be left out.
-        for (title, id, rows) in later {
-            sections.push(
-                self.section(title, None, None, vec![card(id, rows, cx)])
-                    .into_any_element(),
-            );
-            if id == crate::screenshot_entry::TOOL_KEYS_AFTER {
-                sections.push(self.render_tool_keys_section(cx));
-            }
-        }
         sections.push(
             self.section(
                 tr::settings::shortcuts::cancelling_title(),
@@ -2228,18 +2126,6 @@ impl SettingsWindow {
             )
             .into_any_element(),
         );
-        if crate::meetings_ui::live::settings(cx).is_some_and(|settings| settings.enabled) {
-            let meeting = rows_for(&MEETING_SHORTCUTS, cx);
-            sections.push(
-                self.section(
-                    tr::meeting::shortcuts::title(),
-                    None,
-                    None,
-                    vec![card("shortcuts-meetings", meeting, cx)],
-                )
-                .into_any_element(),
-            );
-        }
         let options = vec![self.render_shortcut_options(cx)];
         sections.push(
             self.section(
@@ -2332,7 +2218,11 @@ impl SettingsWindow {
                             .size(px(12.))
                             .text_color(amber),
                     )
-                    .child(div().min_w_0().child(tr::shot_entry::shortcuts::not_disabled())),
+                    .child(
+                        div()
+                            .min_w_0()
+                            .child(tr::shot_entry::shortcuts::not_disabled()),
+                    ),
             )
             .child(
                 div()
@@ -2592,23 +2482,25 @@ impl SettingsWindow {
             cfg!(target_os = "linux").then(tr::url_api::settings::linux_stop_links),
             None,
             vec![
-                self.rows(vec![self.setting_row(
-                    tr::url_api::settings::label(),
-                    Some(tr::url_api::settings::description()),
-                    self.toggle(
-                        "url-scheme-api",
+                self.rows(vec![
+                    self.setting_row(
                         tr::url_api::settings::label(),
-                        crate::url_api::allowed(),
-                        cx,
-                        |_, cx| {
-                            if !crate::url_api::set_allowed(!crate::url_api::allowed()) {
-                                tracing::warn!("saving the URL scheme API switch failed");
-                            }
-                            cx.notify();
-                        },
-                    )
-                    .into_any_element(),
-                )])
+                        Some(tr::url_api::settings::description()),
+                        self.toggle(
+                            "url-scheme-api",
+                            tr::url_api::settings::label(),
+                            crate::url_api::allowed(),
+                            cx,
+                            |_, cx| {
+                                if !crate::url_api::set_allowed(!crate::url_api::allowed()) {
+                                    tracing::warn!("saving the URL scheme API switch failed");
+                                }
+                                cx.notify();
+                            },
+                        )
+                        .into_any_element(),
+                    ),
+                ])
                 .into_any_element(),
                 #[cfg(target_os = "linux")]
                 ui::Button::settings(
@@ -2905,9 +2797,10 @@ impl SettingsWindow {
             .rounded(px(6.))
             .cursor_pointer()
             .invisible()
-            .when(binding.is_some() && listening.is_none() && !not_in_build, |this| {
-                this.group_hover(group.clone(), |style| style.visible())
-            })
+            .when(
+                binding.is_some() && listening.is_none() && !not_in_build,
+                |this| this.group_hover(group.clone(), |style| style.visible()),
+            )
             .hover(|style| style.bg(theme.settings_hover()))
             .child(
                 svg()
@@ -6369,17 +6262,11 @@ fn format_timestamp(value: &str) -> Option<String> {
 // Automations (automations.tsx)
 // ---------------------------------------------------------------------------
 
-const ALL_TRIGGERS: [Trigger; 10] = [
-    Trigger::ScreenshotTaken,
+const ALL_TRIGGERS: [Trigger; 4] = [
     Trigger::StudioRecordingFinished,
-    Trigger::InstantRecordingFinished,
     Trigger::RecordingStarted,
-    Trigger::UploadCompleted,
     Trigger::VideoImported,
     Trigger::RecordingDeleted,
-    Trigger::MeetingStarted,
-    Trigger::MeetingEnded,
-    Trigger::MeetingSummaryReady,
 ];
 
 /// The type half of [`Action`], for the type-select menus.
@@ -6402,20 +6289,17 @@ enum ActionType {
 }
 
 /// `ALL_ACTION_TYPES` order in automations.tsx.
-const ALL_ACTION_TYPES: [ActionType; 14] = [
+const ALL_ACTION_TYPES: [ActionType; 11] = [
     ActionType::CopyToClipboard,
     ActionType::SaveToLocation,
     ActionType::Export,
-    ActionType::Upload,
     ActionType::RevealInFileManager,
     ActionType::OpenFile,
-    ActionType::RecognizeTextToClipboard,
     ActionType::Notify,
     ActionType::OpenEditor,
     ActionType::SkipEditor,
     ActionType::ApplyPreset,
     ActionType::RunCommand,
-    ActionType::Webhook,
     ActionType::DeleteLocalFiles,
 ];
 
@@ -6429,13 +6313,12 @@ enum ConditionType {
     OrganizationIs,
 }
 
-const ALL_CONDITION_TYPES: [ConditionType; 6] = [
+const ALL_CONDITION_TYPES: [ConditionType; 5] = [
     ConditionType::CaptureTargetIs,
     ConditionType::RecordingModeIs,
     ConditionType::DurationAtLeast,
     ConditionType::DurationAtMost,
     ConditionType::WindowTitleContains,
-    ConditionType::OrganizationIs,
 ];
 
 const CAPTURE_TARGETS: [(CaptureTargetKind, fn() -> &'static str); 3] = [
@@ -6453,10 +6336,8 @@ const CAPTURE_TARGETS: [(CaptureTargetKind, fn() -> &'static str); 3] = [
     ),
 ];
 
-const RECORDING_MODES: [(AutomationRecordingMode, &str); 2] = [
-    (AutomationRecordingMode::Studio, "Studio"),
-    (AutomationRecordingMode::Instant, "Instant"),
-];
+const RECORDING_MODES: [(AutomationRecordingMode, &str); 1] =
+    [(AutomationRecordingMode::Studio, "Studio")];
 
 const CLIPBOARD_SOURCES: [(ClipboardSource, fn() -> &'static str); 2] = [
     (

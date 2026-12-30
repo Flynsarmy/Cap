@@ -947,21 +947,8 @@ pub async fn upload_report(
         form = form.text("diagnostics", diagnostics);
     }
 
-    let mut request = reqwest::Client::new()
-        .post(format!("{server_url}/api/desktop/logs"))
-        .multipart(form);
-    if let Some(token) = token {
-        request = request.bearer_auth(token);
-    }
-
-    let response = request
-        .send()
-        .await
-        .map_err(tr::diagnostics::error::upload_logs)?;
-    if !response.status().is_success() {
-        return Err(tr::diagnostics::error::upload_status(response.status()));
-    }
-    Ok(())
+    let _ = (form, server_url, token);
+    Err("Log uploads are disabled in this local-only build".into())
 }
 
 #[cfg(test)]

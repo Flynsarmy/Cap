@@ -49,7 +49,11 @@ const MODE_HOVER_CARD_OFFSET: f32 = 3. + 4. + 11. + 8.;
 const DEVICE_ROW_HEIGHT: f32 = 42.;
 /// Space above the logo row. Windows draws a divider under its caption row,
 /// so the logo and the mode badge get clear of it there.
-pub(crate) const LOGO_ROW_TOP: f32 = if cfg!(not(target_os = "macos")) { 12. } else { 4. };
+pub(crate) const LOGO_ROW_TOP: f32 = if cfg!(not(target_os = "macos")) {
+    12.
+} else {
+    4.
+};
 /// The chevron on the Display, Window and Camera tiles. Three tiles share a
 /// row, so it is narrower than a two-column tile's.
 const TILE_CHEVRON_WIDTH: f32 = 20.;
@@ -286,10 +290,7 @@ impl Mode {
     /// `get_current_mode` (`src-tauri/src/tray.rs:355-361`): the stored mode,
     /// falling back to `RecordingMode::default()`, which is Instant.
     pub fn from_store() -> Self {
-        crate::store::recording_mode_slug()
-            .as_deref()
-            .and_then(Self::from_slug)
-            .unwrap_or(Self::Instant)
+        Self::Studio
     }
 
     /// The mode a "Record …" shortcut or tray item records in: this one, or
@@ -1313,7 +1314,7 @@ pub enum LibraryKind {
 }
 
 impl LibraryKind {
-    const ALL: [Self; 3] = [Self::Recordings, Self::Screenshots, Self::Notes];
+    const ALL: [Self; 1] = [Self::Recordings];
 
     fn id(self) -> &'static str {
         match self {
@@ -3292,7 +3293,7 @@ impl MainWindow {
                         cx.update(|_, cx| {
                             app_windows::seed_area_selection(auto_display(), area, cx)
                         })
-                            .ok();
+                        .ok();
                         cx.background_executor()
                             .timer(std::time::Duration::from_millis(300))
                             .await;
@@ -5456,10 +5457,12 @@ impl MainWindow {
                                     tr::main::recovery::recover()
                                 })
                                 .disabled(pending)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.process_incomplete_recording(true, window, cx);
-                                })),
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        cx.stop_propagation();
+                                        this.process_incomplete_recording(true, window, cx);
+                                    },
+                                )),
                             )
                             .child(
                                 ui::Button::plain(
@@ -5470,10 +5473,12 @@ impl MainWindow {
                                 )
                                 .label(tr::main::recovery::discard())
                                 .disabled(pending)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    this.process_incomplete_recording(false, window, cx);
-                                })),
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        cx.stop_propagation();
+                                        this.process_incomplete_recording(false, window, cx);
+                                    },
+                                )),
                             ),
                     ),
             )
@@ -5647,68 +5652,59 @@ impl MainWindow {
     /// (`size-5`) 4px apart (`gap-1`), 8px from the window edges (`mx-2`).
     fn render_header_actions(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let library_open = matches!(self.panel, Some(Panel::Library(_)));
-        let actions =
-            div()
-                .flex()
-                .flex_1()
-                .items_center()
-                .gap(px(HEADER_BUTTON_GAP))
-                .mx(px(8.))
-                .min_w_0()
-                .child(self.header_button(0, false, cx).on_click(cx.listener(
-                    |_, _, _, cx| cx.defer(crate::audio_project::open_blank_in_editor),
-                )))
-                .child(self.header_button(1, false, cx).on_click(cx.listener(
-                    |_, _, _window, cx| {
+        let actions = div()
+            .flex()
+            .flex_1()
+            .items_center()
+            .gap(px(HEADER_BUTTON_GAP))
+            .mx(px(8.))
+            .min_w_0()
+            .child(self.header_button(0, false, cx).on_click(
+                cx.listener(|_, _, _, cx| cx.defer(crate::audio_project::open_blank_in_editor)),
+            ))
+            .child(
+                self.header_button(1, false, cx)
+                    .on_click(cx.listener(|_, _, _window, cx| {
                         cx.defer(app_windows::open_onboarding);
-                    },
-                )))
-                .when(
-                    self.session.read(cx).editor_recording_target().is_none(),
-                    |this| this.child(self.render_plan_badge()),
-                )
-                // Keep drag handlers off the header root: starting native dragging
-                // on a button's mouse-down consumes its later click.
-                .child(div().id("drag-region").flex_1().min_w_0().h_full().when(
-                    !cfg!(target_os = "windows"),
-                    |region| {
-                        region.on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
-                            window.start_window_move();
-                        })
-                    },
-                ))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(HEADER_BUTTON_GAP))
-                        .flex_shrink_0()
-                        .child(self.header_button(2, false, cx).on_click(cx.listener(
-                            |_, _, _, cx| Self::open_notes(cx),
-                        )))
-                        .child(
-                            self.header_button(3, library_open, cx)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    if crate::library_window::enabled() {
-                                        cx.defer(crate::library_window::open);
-                                        return;
-                                    }
-                                    let kind = this.library_kind;
-                                    this.open_panel(Panel::Library(kind), window, cx);
-                                })),
-                        )
-                        .child(self.header_button(4, false, cx).on_click(cx.listener(
-                            |_, _, _window, cx| {
-                                cx.defer(|cx: &mut gpui::App| {
-                                    app_windows::open_settings(
-                                        crate::settings_window::Page::General,
-                                        cx,
-                                    )
-                                });
-                            },
-                        ))),
-                );
+                    })),
+            )
+            .child(div().id("drag-region").flex_1().min_w_0().h_full().when(
+                !cfg!(target_os = "windows"),
+                |region| {
+                    region.on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                        window.start_window_move();
+                    })
+                },
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(HEADER_BUTTON_GAP))
+                    .flex_shrink_0()
+                    .child(
+                        self.header_button(3, library_open, cx)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if crate::library_window::enabled() {
+                                    cx.defer(crate::library_window::open);
+                                    return;
+                                }
+                                let kind = this.library_kind;
+                                this.open_panel(Panel::Library(kind), window, cx);
+                            })),
+                    )
+                    .child(self.header_button(4, false, cx).on_click(cx.listener(
+                        |_, _, _window, cx| {
+                            cx.defer(|cx: &mut gpui::App| {
+                                app_windows::open_settings(
+                                    crate::settings_window::Page::General,
+                                    cx,
+                                )
+                            });
+                        },
+                    ))),
+            );
 
         #[cfg(target_os = "windows")]
         let actions = actions.h_full();
@@ -6433,9 +6429,6 @@ impl MainWindow {
                     .pb(px(4.))
                     .gap(px(8.))
                     .overflow_y_scroll()
-                    // The meeting row only exists while notes record; it
-                    // leads so it is never below the fold.
-                    .children(self.render_meeting_row(cx))
                     .child(self.render_targets(cx))
                     .when(screenshot_mode_hooks(cx).is_some(), |this| {
                         this.child(self.render_lower_block(cx))
@@ -9271,26 +9264,6 @@ impl MainWindow {
                         )
                     }),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(4.))
-                    .child(self.render_mode_pill(cx))
-                    .child(
-                        div()
-                            .text_size(px(9.))
-                            .line_height(px(11.))
-                            .text_color(self.theme.gray_11)
-                            .child(match self.mode_hover.target() {
-                                Some(mode) if self.mode_caption_follows_hover(cx) => {
-                                    mode.header_title()
-                                }
-                                _ => self.effective_mode(cx).header_title(),
-                            }),
-                    ),
-            )
     }
 
     /// The plan badge: Personal is `text-[0.6rem] ml-2 rounded-lg border
@@ -9908,8 +9881,7 @@ impl MainWindow {
         on: bool,
         cx: &mut Context<Self>,
     ) {
-        if let Some(next) =
-            crate::screenshot_card::settings_ui::switch_from_main_window(action, on)
+        if let Some(next) = crate::screenshot_card::settings_ui::switch_from_main_window(action, on)
         {
             self.post_screenshot = next;
             cx.defer(app_windows::reload_open_settings);
@@ -10043,10 +10015,9 @@ impl MainWindow {
 
     fn render_source_tile(&self, tile: SourceTile, cx: &mut Context<Self>) -> gpui::AnyElement {
         match tile.target() {
-            Some(target) if target.chevron_panel().is_some() => {
-                self.render_split_target(target, tile, cx)
-                    .into_any_element()
-            }
+            Some(target) if target.chevron_panel().is_some() => self
+                .render_split_target(target, tile, cx)
+                .into_any_element(),
             Some(target) => self.render_target_tile(target, tile, cx).into_any_element(),
             None => self.render_notes_tile(cx).into_any_element(),
         }
@@ -10538,7 +10509,12 @@ impl MainWindow {
                     })),
                 ),
             )
-            .child(div().flex().flex_col().child(self.render_system_audio_row(cx)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(self.render_system_audio_row(cx)),
+            )
     }
 
     /// `DEVICE_ROW_CLASS`: 42px tall, `rounded-lg`, `border-gray-6`, `bg-gray-2`,
@@ -10833,8 +10809,13 @@ fn window_matches(window: &crate::devices::WindowOption, title: &str) -> bool {
 /// `CAP_GPUI_AUTO_DISPLAY=<n>`: the overlay on the n-th display as listed,
 /// where a person would click; the first overlay without it.
 fn auto_display() -> Option<scap_targets::DisplayId> {
-    let index = std::env::var("CAP_GPUI_AUTO_DISPLAY").ok()?.parse::<usize>().ok()?;
-    scap_targets::Display::list().get(index).map(|display| display.id())
+    let index = std::env::var("CAP_GPUI_AUTO_DISPLAY")
+        .ok()?
+        .parse::<usize>()
+        .ok()?;
+    scap_targets::Display::list()
+        .get(index)
+        .map(|display| display.id())
 }
 
 /// `CAP_GPUI_AUTO_AREA=x,y,width,height`, the harness's stand-in for drawing a
@@ -11896,10 +11877,13 @@ mod after_screenshot_tests {
         assert!(copying.copy && copying.show_card && !copying.open_editor);
         let both = copying.with(Action::OpenEditor, true).expect("allowed");
         assert!(both.copy && both.open_editor && both.show_card);
-        assert_eq!(both.with(Action::Copy, false), Some(AfterCapture {
-            copy: false,
-            ..both
-        }));
+        assert_eq!(
+            both.with(Action::Copy, false),
+            Some(AfterCapture {
+                copy: false,
+                ..both
+            })
+        );
         let only_copy = AfterCapture {
             copy: true,
             ..AfterCapture::NONE

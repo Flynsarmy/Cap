@@ -1061,43 +1061,13 @@ impl AutomationHost for GpuiAutomationHost {
 
     async fn webhook(
         &self,
-        ctx: &TriggerContext,
-        url: &str,
-        method: &str,
-        headers: &HashMap<String, String>,
-        body_template: Option<&str>,
+        _ctx: &TriggerContext,
+        _url: &str,
+        _method: &str,
+        _headers: &HashMap<String, String>,
+        _body_template: Option<&str>,
     ) -> Result<(), String> {
-        self.check_recording_share(ctx)?;
-        tracing::info!(url, method, "automation: sending webhook");
-        let client = reqwest::Client::builder()
-            .timeout(WEBHOOK_TIMEOUT)
-            .build()
-            .map_err(|error| format!("Failed to build HTTP client: {error}"))?;
-        let method = method
-            .parse::<reqwest::Method>()
-            .map_err(|error| format!("Invalid HTTP method: {error}"))?;
-        let body = match body_template {
-            Some(template) => apply_body_template(template, ctx),
-            None => serde_json::to_string(&serde_json::json!({
-                "project_path": ctx.project_path,
-                "image_path": ctx.image_path,
-                "output_path": ctx.output_path,
-                "share_link": ctx.share_link,
-            }))
-            .map_err(|error| format!("Failed to serialize webhook body: {error}"))?,
-        };
-        let mut request = client.request(method, url).body(body);
-        for (key, value) in headers {
-            request = request.header(key, value);
-        }
-        let response = request
-            .send()
-            .await
-            .map_err(|error| format!("Webhook request failed: {error}"))?;
-        if !response.status().is_success() {
-            return Err(format!("Webhook returned status {}", response.status()));
-        }
-        Ok(())
+        Err("Webhooks are disabled in this local-only build".into())
     }
 
     async fn recognize_text_to_clipboard(&self, ctx: &TriggerContext) -> Result<(), String> {

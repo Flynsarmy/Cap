@@ -439,9 +439,7 @@ fn api_client_builder() -> reqwest::ClientBuilder {
 /// so a later upload never starts on a pooled connection from an earlier
 /// network (#2522).
 pub fn api_client() -> Result<reqwest::Client, AuthApiError> {
-    api_client_builder()
-        .build()
-        .map_err(|error| AuthApiError::Other(error.to_string()))
+    Err(AuthApiError::Other("network access is disabled".into()))
 }
 
 static SHARED_API_CLIENT: Mutex<Option<(std::time::SystemTime, reqwest::Client)>> =
@@ -466,6 +464,11 @@ pub(crate) fn reset_shared_api_client() {
 /// presigns about once a second or the requests after a recording stops,
 /// reuse its open connections instead of each paying a TCP and TLS handshake.
 fn shared_api_client() -> Result<reqwest::Client, AuthApiError> {
+    Err(AuthApiError::Other("network access is disabled".into()))
+}
+
+#[allow(dead_code)]
+fn _unused_shared_api_client() -> Result<reqwest::Client, AuthApiError> {
     let mut shared = SHARED_API_CLIENT
         .lock()
         .unwrap_or_else(|error| error.into_inner());

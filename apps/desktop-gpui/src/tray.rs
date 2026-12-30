@@ -626,38 +626,18 @@ fn capture_entry(target: TargetType, mode: Mode) -> Entry {
 }
 
 /// `build_tray_menu`, minus the onboarding-minimal branch.
-pub fn build_menu(mode: Mode, version: &str) -> Vec<Entry> {
+pub fn build_menu(_mode: Mode, version: &str) -> Vec<Entry> {
     let mut entries = Vec::new();
 
     entries.push(Entry::item(tr::tray::open_main_window(), TrayItem::OpenCap));
     entries.push(Entry::Separator);
-    if cfg!(target_os = "macos") {
-        entries.push(Entry::ModePicker { mode });
-        entries.push(Entry::Separator);
-    } else {
-        entries.push(mode_submenu(mode));
-        entries.push(Entry::Separator);
-    }
 
     for target in [TargetType::Display, TargetType::Window, TargetType::Area] {
-        entries.push(capture_entry(target, mode));
+        entries.push(capture_entry(target, Mode::Studio));
     }
-    if mode != Mode::Screenshot {
-        entries.push(Entry::icon_item(
-            tr::tray::take_screenshot(),
-            TrayItem::TakeScreenshot,
-            "screenshot",
-        ));
-    }
-    // The screenshot block lands right above this row, which closes its
-    // Recent section.
     entries.push(Entry::icon_item(
         tr::tray::library(),
-        if mode == Mode::Screenshot {
-            TrayItem::ViewAllScreenshots
-        } else {
-            TrayItem::ViewAllRecordings
-        },
+        TrayItem::ViewAllRecordings,
         "library",
     ));
 
@@ -668,11 +648,6 @@ pub fn build_menu(mode: Mode, version: &str) -> Vec<Entry> {
         "import",
     ));
     entries.push(Entry::item(tr::tray::settings(), TrayItem::OpenSettings));
-    entries.push(Entry::item(
-        tr::tray::streaming_mode(),
-        TrayItem::StreamingMode,
-    ));
-    entries.push(Entry::item(tr::tray::upload_logs(), TrayItem::UploadLogs));
     entries.push(Entry::Separator);
 
     if cfg!(target_os = "macos") {
@@ -746,17 +721,6 @@ fn current_menu_entries(cx: &App, mode: Mode) -> Vec<Entry> {
         return build_onboarding_menu(crate::menus::app_version());
     }
     let mut entries = build_menu(mode, crate::menus::app_version());
-    if LOGS_UPLOADING.load(Ordering::Acquire) {
-        mark_logs_uploading(&mut entries);
-    }
-    screenshots::insert(
-        &mut entries,
-        screenshots::entries(&screenshots::state(cx), &screenshots::recent(cx)),
-    );
-    let meeting = meetings::state(cx);
-    meetings::remember_started(&meeting);
-    meetings::insert(&mut entries, meetings::entries(&meeting));
-    pins::insert(&mut entries, pins::entries(&pins::state(cx)));
     if capture_running(cx) {
         recording_menu(&mut entries);
     }
@@ -772,8 +736,6 @@ fn capture_running(cx: &App) -> bool {
         )
     })
 }
-
-
 
 pub fn refresh_desktop_icons(cx: &mut App) {
     refresh_menu(cx);
@@ -1230,14 +1192,18 @@ fn harness_item(spec: &str, cx: &App) -> Option<TrayItem> {
         "record_display" => TrayItem::RecordDisplay,
         "record_window" => TrayItem::RecordWindow,
         "record_area" => TrayItem::RecordArea,
-        "screenshot_previous_area" => TrayItem::Shot(crate::screenshot_entry::ShotAction::PreviousArea),
+        "screenshot_previous_area" => {
+            TrayItem::Shot(crate::screenshot_entry::ShotAction::PreviousArea)
+        }
         "screenshot_self_timer" => TrayItem::Shot(crate::screenshot_entry::ShotAction::SelfTimer),
         "capture_text" => TrayItem::Shot(crate::screenshot_entry::ShotAction::Text),
         "all_in_one" => TrayItem::Shot(crate::screenshot_entry::ShotAction::AllInOne),
         "import_media" => TrayItem::ImportMedia,
         "recordings" => TrayItem::ViewAllRecordings,
         "screenshots" => TrayItem::ViewAllScreenshots,
-        "restore_last_capture" => TrayItem::Shot(crate::screenshot_entry::ShotAction::RestoreLastCapture),
+        "restore_last_capture" => {
+            TrayItem::Shot(crate::screenshot_entry::ShotAction::RestoreLastCapture)
+        }
         "capture_history" => TrayItem::Shot(crate::screenshot_entry::ShotAction::CaptureHistory),
         "settings" => TrayItem::OpenSettings,
         "upload_logs" => TrayItem::UploadLogs,
@@ -1266,8 +1232,8 @@ fn harness_item(spec: &str, cx: &App) -> Option<TrayItem> {
 // ---------------------------------------------------------------------------
 
 pub mod meetings;
-pub mod screenshots;
 mod pins;
+pub mod screenshots;
 
 #[cfg(target_os = "macos")]
 pub use mac::*;
@@ -2448,7 +2414,6 @@ fn _global_bound<T: Global>() {}
 mod tests {
     use super::*;
 
-
     #[test]
     fn incomplete_previous_recording_opens_only_its_local_movie() {
         let dir = tempfile::tempdir().unwrap();
@@ -2943,7 +2908,6 @@ mod tests {
             ]
         );
     }
-
 
     #[test]
     fn screenshot_mode_drops_take_a_screenshot_and_recording_mode_keeps_it() {

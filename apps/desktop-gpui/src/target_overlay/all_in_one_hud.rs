@@ -147,23 +147,7 @@ fn screen_owns(screen: &AreaScreen, saved: &RememberedArea) -> bool {
 }
 
 impl OverlayWindow {
-    pub(super) fn seed_all_in_one(&mut self, cx: &App) {
-        if !all_in_one::active(cx) {
-            return;
-        }
-        self.area_locked = false;
-        self.area_ratio = all_in_one::stored_ratio();
-        // A reopen after a display change brings back the selection it had,
-        // even with Remember last selection off.
-        self.crop = all_in_one::seed_selection(cx)
-            .filter(|saved| screen_owns(&self.area_screen, saved))
-            .map(|saved| saved.bounds.clamped(self.display_size))
-            .and_then(all_in_one::usable_selection);
-        // A recording bar opens with the camera already in its selection, as
-        // a moved selection would put it.
-        self.area_camera_pending = self.crop.is_some();
-        self.hints.set_native(Some(all_in_one::HINT_DELAY));
-    }
+    pub(super) fn seed_all_in_one(&mut self, _cx: &App) {}
 
     pub(super) fn render_all_in_one_selection(
         &self,
@@ -497,10 +481,8 @@ impl OverlayWindow {
             })
     }
 
-    pub(super) fn all_in_one_shown(&self, cx: &App) -> bool {
-        !self.recording_area
-            && all_in_one::active(cx)
-            && self.select.read(cx).mode == Some(TargetType::Area)
+    pub(super) fn all_in_one_shown(&self, _cx: &App) -> bool {
+        false
     }
 
     fn hud_remember(&self) {
