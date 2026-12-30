@@ -221,9 +221,9 @@ fn build_native_item(
             title,
             item,
             enabled,
+            checked,
             icon,
             accelerator,
-            ..
         } => {
             let icon = icon
                 .as_deref()
@@ -243,20 +243,23 @@ fn build_native_item(
                         accelerator.code,
                     )
                 });
-            let native_item: Box<dyn IsMenuItem> = match icon {
-                _ if *item == Some(TrayItem::StreamingMode) => Box::new(CheckMenuItem::new(
+            let check_state = checked.or_else(|| {
+                (*item == Some(TrayItem::StreamingMode)).then(crate::streaming_mode::enabled)
+            });
+            let native_item: Box<dyn IsMenuItem> = match (check_state, icon) {
+                (Some(on), _) => Box::new(CheckMenuItem::new(
                     menu_text(title),
                     enabled,
-                    crate::streaming_mode::enabled(),
+                    on,
                     accelerator,
                 )),
-                Some(icon) => Box::new(IconMenuItem::new(
+                (None, Some(icon)) => Box::new(IconMenuItem::new(
                     menu_text(title),
                     enabled,
                     Some(icon),
                     accelerator,
                 )),
-                None => Box::new(MenuItem::new(menu_text(title), enabled, accelerator)),
+                (None, None) => Box::new(MenuItem::new(menu_text(title), enabled, accelerator)),
             };
             if enabled && let Some(item) = item {
                 let _ = actions.insert(native_item.id().clone(), item.clone());
@@ -472,6 +475,7 @@ mod tests {
             title: "Stop recording".into(),
             item: Some(TrayItem::StopRecording),
             enabled: true,
+            checked: None,
             icon: None,
             accelerator: Some(super::super::Accelerator {
                 modifiers: Modifiers::CONTROL,

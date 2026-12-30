@@ -121,7 +121,15 @@ fn disable_record_rows(entries: &mut [Entry]) {
     for entry in entries {
         match entry {
             Entry::Item {
-                item: Some(TrayItem::RecordDisplay | TrayItem::RecordWindow | TrayItem::RecordArea),
+                item:
+                    Some(
+                        TrayItem::RecordDisplay
+                        | TrayItem::RecordWindow
+                        | TrayItem::RecordArea
+                        | TrayItem::ToggleCamera
+                        | TrayItem::ToggleMicrophone
+                        | TrayItem::ToggleSystemAudio,
+                    ),
                 enabled,
                 ..
             } => *enabled = false,
@@ -140,6 +148,9 @@ fn disable_record_rows(entries: &mut [Entry]) {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TrayItem {
     OpenCap,
+    ToggleCamera,
+    ToggleMicrophone,
+    ToggleSystemAudio,
     RecordDisplay,
     RecordWindow,
     RecordArea,
@@ -201,6 +212,7 @@ pub enum Entry {
         title: String,
         item: Option<TrayItem>,
         enabled: bool,
+        checked: Option<bool>,
         /// The row's image: a cover-cropped 32x32 photo thumbnail for
         /// Previous, a rasterised vector glyph anywhere else. `IconMenuItem`'s
         /// image -- Windows draws it; macOS draws `row_symbol`'s SF Symbol
@@ -373,6 +385,18 @@ impl Entry {
             title: title.into(),
             item: Some(item),
             enabled: true,
+            checked: None,
+            icon: None,
+            accelerator: None,
+        }
+    }
+
+    fn check_item(title: impl Into<String>, item: TrayItem, checked: bool) -> Self {
+        Self::Item {
+            title: title.into(),
+            item: Some(item),
+            enabled: true,
+            checked: Some(checked),
             icon: None,
             accelerator: None,
         }
@@ -383,6 +407,7 @@ impl Entry {
             title: title.into(),
             item: Some(item),
             enabled: true,
+            checked: None,
             icon: menu_icon(icon),
             accelerator: None,
         }
@@ -395,6 +420,7 @@ impl Entry {
             title: title.into(),
             item: None,
             enabled: false,
+            checked: None,
             icon: None,
             accelerator: None,
         }
@@ -625,12 +651,46 @@ fn capture_entry(target: TargetType, mode: Mode) -> Entry {
     Entry::icon_item(title, item, capture_icon(target))
 }
 
-/// `build_tray_menu`, minus the onboarding-minimal branch.
-pub fn build_menu(_mode: Mode, version: &str) -> Vec<Entry> {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CaptureOptions {
+    pub camera: bool,
+    pub microphone: bool,
+    pub system_audio: bool,
+}
+
+fn capture_submenu(options: CaptureOptions) -> Entry {
+    Entry::Submenu {
+        title: tr::tray::capture::title().into(),
+        enabled: true,
+        icon: None,
+        items: vec![
+            Entry::check_item(
+                tr::tray::capture::camera(),
+                TrayItem::ToggleCamera,
+                options.camera,
+            ),
+            Entry::check_item(
+                tr::tray::capture::microphone(),
+                TrayItem::ToggleMicrophone,
+                options.microphone,
+            ),
+            Entry::check_item(
+                tr::tray::capture::system_audio(),
+                TrayItem::ToggleSystemAudio,
+                options.system_audio,
+            ),
+        ],
+    }
+}
+
+pub fn build_menu(mode: Mode, version: &str) -> Vec<Entry> {
+    build_menu_with_capture(mode, version, CaptureOptions::default())
+}
+
+pub fn build_menu_with_capture(_mode: Mode, _version: &str, capture: CaptureOptions) -> Vec<Entry> {
     let mut entries = Vec::new();
 
-    entries.push(Entry::item(tr::tray::open_main_window(), TrayItem::OpenCap));
-    entries.push(Entry::Separator);
+    entries.push(capture_submenu(capture));
 
     for target in [TargetType::Display, TargetType::Window, TargetType::Area] {
         entries.push(capture_entry(target, Mode::Studio));
@@ -649,16 +709,7 @@ pub fn build_menu(_mode: Mode, version: &str) -> Vec<Entry> {
     ));
     entries.push(Entry::item(tr::tray::settings(), TrayItem::OpenSettings));
     entries.push(Entry::Separator);
-
-    if cfg!(target_os = "macos") {
-        entries.push(Entry::item(tr::tray::quit(), TrayItem::Quit));
-        entries.push(Entry::SectionHeader {
-            title: tr::tray::version(version),
-        });
-    } else {
-        entries.push(Entry::disabled(tr::tray::version(version)));
-        entries.push(Entry::item(tr::tray::quit(), TrayItem::Quit));
-    }
+    entries.push(Entry::item(tr::tray::quit(), TrayItem::Quit));
 
     entries
 }
@@ -716,11 +767,32 @@ fn decorate_accelerators(entries: &mut [Entry], cx: &App) {
     }
 }
 
+fn capture_options(cx: &App) -> CaptureOptions {
+    if let Some(main) = cx
+        .try_global::<app_windows::AppWindows>()
+        .map(|windows| windows.main)
+        && let Ok(view) = main.read(cx)
+    {
+        return CaptureOptions {
+            camera: view.camera_enabled(cx),
+            microphone: view.microphone_enabled(),
+            system_audio: view.system_audio(),
+        };
+    }
+    let inputs = crate::store::RecordingInputSettings::load();
+    CaptureOptions {
+        camera: inputs.camera_id.is_some(),
+        microphone: inputs.microphone_name.is_some(),
+        system_audio: crate::store::recording_system_audio(),
+    }
+}
+
 fn current_menu_entries(cx: &App, mode: Mode) -> Vec<Entry> {
     if crate::app_windows::onboarding_is_open(cx) && !crate::permissions::necessary_granted() {
         return build_onboarding_menu(crate::menus::app_version());
     }
-    let mut entries = build_menu(mode, crate::menus::app_version());
+    let mut entries =
+        build_menu_with_capture(mode, crate::menus::app_version(), capture_options(cx));
     if capture_running(cx) {
         recording_menu(&mut entries);
     }
@@ -805,12 +877,30 @@ fn upload_logs(cx: &mut App) {
 pub fn handle_item(item: TrayItem, cx: &mut App) {
     tracing::info!(?item, "tray item activated");
     match item {
-        TrayItem::OpenCap => {
-            app_windows::show_main_window(cx);
-            // The status item is clickable while the app is inactive; an
-            // Accessory app that just went Regular still needs activating for
-            // the window (and the menu bar) to come forward.
-            cx.activate(true);
+        TrayItem::OpenCap => {}
+        TrayItem::ToggleCamera => {
+            if let Some(main) = cx
+                .try_global::<app_windows::AppWindows>()
+                .map(|windows| windows.main)
+            {
+                let _ = main.update(cx, |view, _, cx| view.toggle_camera(cx));
+            }
+        }
+        TrayItem::ToggleMicrophone => {
+            if let Some(main) = cx
+                .try_global::<app_windows::AppWindows>()
+                .map(|windows| windows.main)
+            {
+                let _ = main.update(cx, |view, _, cx| view.toggle_microphone(cx));
+            }
+        }
+        TrayItem::ToggleSystemAudio => {
+            if let Some(main) = cx
+                .try_global::<app_windows::AppWindows>()
+                .map(|windows| windows.main)
+            {
+                let _ = main.update(cx, |view, _, cx| view.toggle_system_audio(cx));
+            }
         }
         TrayItem::RecordDisplay => app_windows::arm_record_picker(TargetType::Display, cx),
         TrayItem::RecordWindow => app_windows::arm_record_picker(TargetType::Window, cx),
@@ -1012,10 +1102,16 @@ pub fn describe_menu(entries: &[Entry]) -> String {
                 Entry::Item {
                     title,
                     enabled,
+                    checked,
                     icon,
                     ..
                 } => out.push_str(&format!(
-                    "{pad}{title}{}{}\n",
+                    "{pad}{title}{}{}{}\n",
+                    match checked {
+                        Some(true) => " [checked]",
+                        Some(false) => " [unchecked]",
+                        None => "",
+                    },
                     if *enabled { "" } else { " [disabled]" },
                     if icon.is_some() { " [icon]" } else { "" }
                 )),
@@ -1189,6 +1285,9 @@ fn harness_item(spec: &str, cx: &App) -> Option<TrayItem> {
     }
     Some(match spec {
         "open_main" => TrayItem::OpenCap,
+        "toggle_camera" => TrayItem::ToggleCamera,
+        "toggle_microphone" => TrayItem::ToggleMicrophone,
+        "toggle_system_audio" => TrayItem::ToggleSystemAudio,
         "record_display" => TrayItem::RecordDisplay,
         "record_window" => TrayItem::RecordWindow,
         "record_area" => TrayItem::RecordArea,
@@ -1979,9 +2078,9 @@ mod mac {
                 title,
                 item,
                 enabled,
+                checked,
                 icon,
                 accelerator,
-                ..
             } => {
                 let menu_item = new_menu_item(title, Some(sel!(capTrayItem:)), mtm);
                 unsafe { menu_item.setTarget(Some(target)) };
@@ -1996,8 +2095,11 @@ mod mac {
                     menu_item.setKeyEquivalent(&NSString::from_str(&key));
                     menu_item.setKeyEquivalentModifierMask(modifier_flags(accelerator.modifiers));
                 }
-                if *item == Some(TrayItem::StreamingMode) {
-                    menu_item.setState(if crate::streaming_mode::enabled() {
+                let state = checked.or_else(|| {
+                    (*item == Some(TrayItem::StreamingMode)).then(crate::streaming_mode::enabled)
+                });
+                if let Some(on) = state {
+                    menu_item.setState(if on {
                         objc2_app_kit::NSControlStateValueOn
                     } else {
                         objc2_app_kit::NSControlStateValueOff
@@ -2681,35 +2783,67 @@ mod tests {
     #[test]
     fn menu_matches_build_tray_menu() {
         let menu = build_menu(Mode::Studio, "0.1.0");
-        // macOS renders the group as a section header naming the current
-        // mode; the `mode_submenu` other platforms get keeps its group label.
-        let mode_label = if cfg!(target_os = "macos") {
-            "Studio"
-        } else {
-            "Select mode"
-        };
-        let mut expected = vec!["Open main window", "-", mode_label, "-"];
-        expected.extend([
+        let expected = vec![
+            "Capture",
             "Record display",
             "Record window",
             "Record area",
-            "Take a screenshot",
             "Library\u{2026}",
             "-",
             "Import media\u{2026}",
             "Settings\u{2026}",
-            "Streaming mode",
-            "Upload logs",
             "-",
-        ]);
-        // The version row is a section header below Quit on macOS and a
-        // disabled row above it everywhere else.
-        if cfg!(target_os = "macos") {
-            expected.extend(["Quit Cap", "Cap v0.1.0"]);
-        } else {
-            expected.extend(["Cap v0.1.0", "Quit Cap"]);
-        }
+            "Quit Cap",
+        ];
         assert_eq!(titles(&menu), expected);
+    }
+
+    #[test]
+    fn capture_submenu_sits_above_record_display_with_checkboxes() {
+        let menu = build_menu_with_capture(
+            Mode::Studio,
+            "0.1.0",
+            CaptureOptions {
+                camera: true,
+                microphone: false,
+                system_audio: true,
+            },
+        );
+        assert!(find(&menu, &TrayItem::OpenCap).is_none());
+        let Entry::Submenu { title, items, .. } = &menu[0] else {
+            panic!("expected Capture submenu at index 0");
+        };
+        assert_eq!(title, "Capture");
+        assert!(matches!(
+            &menu[1],
+            Entry::Item {
+                item: Some(TrayItem::RecordDisplay),
+                ..
+            }
+        ));
+        assert_eq!(
+            items
+                .iter()
+                .map(|entry| match entry {
+                    Entry::Item {
+                        title,
+                        item,
+                        checked,
+                        ..
+                    } => (title.as_str(), item.clone(), *checked),
+                    other => panic!("unexpected entry in Capture submenu: {other:?}"),
+                })
+                .collect::<Vec<_>>(),
+            vec![
+                ("Camera", Some(TrayItem::ToggleCamera), Some(true)),
+                ("Microphone", Some(TrayItem::ToggleMicrophone), Some(false)),
+                (
+                    "System Audio",
+                    Some(TrayItem::ToggleSystemAudio),
+                    Some(true),
+                ),
+            ]
+        );
     }
 
     /// Screenshot mode relabels the three target rows and drops "Take a
@@ -3236,13 +3370,15 @@ mod tests {
                 TrayItem::RecordDisplay,
                 TrayItem::RecordWindow,
                 TrayItem::RecordArea,
+                TrayItem::ToggleCamera,
+                TrayItem::ToggleMicrophone,
+                TrayItem::ToggleSystemAudio,
             ] {
                 if let Some(Entry::Item { enabled, .. }) = find(&recording, &row) {
                     assert!(!enabled, "{row:?} stays startable in {mode:?}");
                 }
             }
             for row in [
-                TrayItem::OpenCap,
                 TrayItem::ViewAllRecordings,
                 TrayItem::ViewAllScreenshots,
                 TrayItem::OpenSettings,
@@ -3250,7 +3386,7 @@ mod tests {
             ] {
                 assert_eq!(find(&recording, &row), find(&idle, &row), "{row:?}");
             }
-            assert_eq!(recording.len(), idle.len());
+            assert_eq!(recording.len(), idle.len() + 2);
         }
     }
 

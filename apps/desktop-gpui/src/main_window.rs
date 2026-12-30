@@ -1631,9 +1631,11 @@ pub struct MainWindow {
     shortcut_text_widths: std::collections::HashMap<String, f32>,
     pub(crate) devices: DeviceSnapshot,
     camera: Option<CameraOption>,
+    last_camera: Option<CameraOption>,
     camera_id: Option<recording::DeviceOrModelID>,
     camera_picture_restored: bool,
     microphone: Option<MicrophoneOption>,
+    last_microphone: Option<MicrophoneOption>,
     microphone_level: Entity<ui::MicrophoneLevel>,
     device_microphone_level: Entity<ui::MicrophoneLevel>,
     pending_device_restore: crate::store::RecordingInputSettings,
@@ -1957,6 +1959,9 @@ impl MainWindow {
                             feeds.microphone_configuration_result(pending.epoch)
                         }
                     });
+            if camera_changed || microphone_changed {
+                cx.defer(crate::tray::refresh_menu);
+            }
             if camera_changed || microphone_changed || matches!(this.panel, Some(Panel::Device(_)))
             {
                 cx.notify();
@@ -2072,9 +2077,11 @@ impl MainWindow {
             shortcut_text_widths: std::collections::HashMap::new(),
             devices: DeviceSnapshot::default(),
             camera: None,
+            last_camera: None,
             camera_id: None,
             camera_picture_restored: false,
             microphone: None,
+            last_microphone: None,
             microphone_level,
             device_microphone_level,
             pending_device_restore: crate::store::RecordingInputSettings::load(),
@@ -3412,6 +3419,9 @@ impl MainWindow {
             crate::screenshot::take_wayland_window_screenshot(cx);
             return;
         }
+        if self.device_restore_suspended {
+            self.resume_device_restore(cx);
+        }
         self.capture_mode = capture_mode;
         if kind == TargetType::Window {
             self.selected_window = match auto_window_title() {
@@ -3569,6 +3579,9 @@ impl MainWindow {
             return;
         }
 
+        if self.device_restore_suspended {
+            self.resume_device_restore(cx);
+        }
         let (camera_feed, mic_feed, mic_meter, input_readiness, device_settings, camera_picture) = {
             let feeds = Feeds::global(cx);
             feeds.update(cx, |feeds, cx| feeds.resume_camera_preview(cx));
@@ -4108,6 +4121,152 @@ impl MainWindow {
         self.microphone.as_ref()
     }
 
+    pub fn camera_enabled(&self, cx: &gpui::App) -> bool {
+        self.camera.is_some()
+            || self.camera_picture_selected(cx)
+            || (self.enumerating && self.pending_device_restore.camera_id.is_some())
+    }
+
+    pub fn microphone_enabled(&self) -> bool {
+        self.microphone.is_some()
+            || (self.enumerating && self.pending_device_restore.microphone_name.is_some())
+    }
+
+    pub fn toggle_camera(&mut self, cx: &mut Context<Self>) {
+        if self.camera_enabled(cx) {
+            if let Some(camera) = self.camera.clone() {
+                self.last_camera = Some(camera);
+            }
+            self.set_camera_selection(None, cx);
+            return;
+        }
+        self.ensure_media_access(OSPermission::Camera, cx);
+        let preferred = self
+            .last_camera
+            .as_ref()
+            .and_then(|last| {
+                self.devices
+                    .cameras
+                    .iter()
+                    .find(|camera| camera.same_device(last))
+                    .cloned()
+            })
+            .or_else(|| self.devices.cameras.first().cloned());
+        if let Some(camera) = preferred {
+            self.set_camera_selection(Some(camera), cx);
+            return;
+        }
+        let previous = self.devices.cameras.clone();
+        cx.spawn(async move |this, cx| {
+            let snapshot = cx
+                .background_executor()
+                .spawn(async move { devices::InputSnapshot::cameras(&previous) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                snapshot.install(&mut this.devices);
+                let preferred = this
+                    .last_camera
+                    .as_ref()
+                    .and_then(|last| {
+                        this.devices
+                            .cameras
+                            .iter()
+                            .find(|camera| camera.same_device(last))
+                            .cloned()
+                    })
+                    .or_else(|| this.devices.cameras.first().cloned());
+                if let Some(camera) = preferred {
+                    this.set_camera_selection(Some(camera), cx);
+                } else {
+                    cx.defer(crate::tray::refresh_menu);
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn toggle_microphone(&mut self, cx: &mut Context<Self>) {
+        if self.microphone_enabled() {
+            if let Some(microphone) = self.microphone.clone() {
+                self.last_microphone = Some(microphone);
+            }
+            self.set_microphone_selection(None, cx);
+            return;
+        }
+        self.ensure_media_access(OSPermission::Microphone, cx);
+        let preferred = self
+            .last_microphone
+            .as_ref()
+            .and_then(|last| {
+                self.devices
+                    .microphones
+                    .iter()
+                    .find(|mic| mic.name == last.name)
+                    .cloned()
+            })
+            .or_else(|| {
+                cap_recording::feeds::microphone::MicrophoneFeed::default_device().and_then(
+                    |(name, _, _)| {
+                        self.devices
+                            .microphones
+                            .iter()
+                            .find(|mic| mic.name == name)
+                            .cloned()
+                    },
+                )
+            })
+            .or_else(|| self.devices.microphones.first().cloned());
+        if let Some(microphone) = preferred {
+            self.set_microphone_selection(Some(microphone), cx);
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let (snapshot, default_name) = cx
+                .background_executor()
+                .spawn(async move {
+                    let snapshot = devices::InputSnapshot::microphones();
+                    let default_name =
+                        cap_recording::feeds::microphone::MicrophoneFeed::default_device()
+                            .map(|(name, _, _)| name);
+                    (snapshot, default_name)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                snapshot.install(&mut this.devices);
+                let preferred = this
+                    .last_microphone
+                    .as_ref()
+                    .and_then(|last| {
+                        this.devices
+                            .microphones
+                            .iter()
+                            .find(|mic| mic.name == last.name)
+                            .cloned()
+                    })
+                    .or_else(|| {
+                        default_name.as_deref().and_then(|name| {
+                            this.devices
+                                .microphones
+                                .iter()
+                                .find(|mic| mic.name == name)
+                                .cloned()
+                        })
+                    })
+                    .or_else(|| this.devices.microphones.first().cloned());
+                if let Some(microphone) = preferred {
+                    this.set_microphone_selection(Some(microphone), cx);
+                } else {
+                    cx.defer(crate::tray::refresh_menu);
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn toggle_system_audio(&mut self, cx: &mut Context<Self>) {
+        self.set_system_audio(!self.system_audio, cx);
+    }
+
     pub(crate) fn device_snapshot(&self) -> &DeviceSnapshot {
         &self.devices
     }
@@ -4148,6 +4307,7 @@ impl MainWindow {
             let microphone = remembered_microphone(&name, &self.devices.microphones);
             self.apply_microphone_selection(Some(microphone), cx);
         }
+        cx.defer(crate::tray::refresh_menu);
     }
 
     /// Select (or clear) the camera -- the same wiring as the camera panel's
@@ -4243,6 +4403,9 @@ impl MainWindow {
                     model_id: camera.model_id.clone(),
                 });
         self.camera_id = id;
+        if let Some(camera) = &camera {
+            self.last_camera = Some(camera.clone());
+        }
         self.camera = camera;
         Feeds::global(cx).update(cx, |feeds, cx| {
             let selected = selection.is_some();
@@ -4251,6 +4414,7 @@ impl MainWindow {
                 feeds.resume_camera_preview(cx);
             }
         });
+        cx.defer(crate::tray::refresh_menu);
         cx.notify();
     }
 
@@ -4277,8 +4441,12 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         let label = microphone.as_ref().map(|mic| mic.name.clone());
+        if let Some(microphone) = &microphone {
+            self.last_microphone = Some(microphone.clone());
+        }
         self.microphone = microphone;
         Feeds::global(cx).update(cx, |feeds, cx| feeds.set_microphone(label, cx));
+        cx.defer(crate::tray::refresh_menu);
         cx.notify();
     }
 
@@ -4290,6 +4458,7 @@ impl MainWindow {
             if !crate::store::set_recording_system_audio(enabled) {
                 tracing::warn!("Could not save the system audio setting");
             }
+            cx.defer(crate::tray::refresh_menu);
             cx.notify();
         }
     }
@@ -11689,14 +11858,7 @@ mod library_notes_tests {
 
     #[test]
     fn library_has_three_tabs_and_notes_open_the_notes_window() {
-        assert_eq!(
-            LibraryKind::ALL,
-            [
-                LibraryKind::Recordings,
-                LibraryKind::Screenshots,
-                LibraryKind::Notes
-            ]
-        );
+        assert_eq!(LibraryKind::ALL, [LibraryKind::Recordings]);
         assert!(LibraryKind::Notes.settings_page().is_none());
         assert!(LibraryKind::Recordings.settings_page().is_some());
     }

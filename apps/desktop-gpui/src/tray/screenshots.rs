@@ -89,6 +89,7 @@ fn row(action: ShotAction, title: &str, menu: &ShotMenu) -> Entry {
         title: title.into(),
         item: Some(TrayItem::Shot(action)),
         enabled: menu.available.contains(&action),
+        checked: None,
         icon: icon(action).and_then(menu_icon),
         accelerator: None,
     }
@@ -275,6 +276,7 @@ pub fn entries(menu: &ShotMenu, recent: &[RecentCapture]) -> Vec<Entry> {
             title: recent_title(&recent.item, now),
             item: Some(TrayItem::Recent(recent.item.bundle.clone())),
             enabled: true,
+            checked: None,
             icon: recent
                 .thumbnail
                 .clone()

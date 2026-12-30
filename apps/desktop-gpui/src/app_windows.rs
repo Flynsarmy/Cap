@@ -883,7 +883,7 @@ pub(crate) fn register_windows(main: WindowHandle<MainWindow>, cx: &mut App) {
         screenshot_editors: Vec::new(),
         main_hidden_for_picker: false,
         main_visible_before_picker: false,
-        main_hidden_by_app: false,
+        main_hidden_by_app: true,
         main_closed_by_user: false,
         main_showing_before_settings: false,
         editor_hidden_for_picker: None,
@@ -1348,18 +1348,13 @@ pub(crate) fn show_main_window_after_capture_pause(cx: &mut App) {
             return;
         }
     }
-    tracing::info!("showing the main window");
     if crate::store::should_show_onboarding() {
         open_onboarding(cx);
         return;
     }
     let windows = cx.global_mut::<AppWindows>();
-    windows.main_hidden_by_app = false;
+    windows.main_hidden_by_app = true;
     windows.main_closed_by_user = false;
-    let resume_inputs = RecordingSession::global(cx).read(cx).phase == Phase::Idle;
-    if resume_inputs {
-        crate::feeds::Feeds::global(cx).update(cx, |feeds, cx| feeds.resume_camera_preview(cx));
-    }
     let reset_target = RecordingSession::global(cx).read(cx).phase == Phase::Idle
         && cx.global::<AppWindows>().editor_hidden_for_picker.is_none();
     if reset_target {
@@ -1379,58 +1374,13 @@ pub(crate) fn show_main_window_after_capture_pause(cx: &mut App) {
         cx.global_mut::<AppWindows>().main_hidden_for_picker = false;
     }
     let main = cx.global::<AppWindows>().main;
-    let native = main
-        .update(cx, |view, window, cx| {
-            if resume_inputs {
-                view.resume_device_restore(cx);
-            }
-            if reset_target {
-                view.show_recorder(cx);
-                view.clear_target(cx);
-            }
-            #[cfg(target_os = "linux")]
-            if window.retained_visibility().is_some() {
-                match window.set_retained_visibility(true) {
-                    Ok(receipt) => observe_visibility(receipt, true, cx),
-                    Err(error) => tracing::warn!(%error, "could not restore the main window"),
-                }
-            } else if let Err(error) = platform::set_x11_window_visible(window, true) {
-                tracing::warn!(%error, "could not show the X11 main window");
-            }
-            platform::native_window(window)
-        })
-        .ok()
-        .flatten();
-    cx.spawn(async move |cx| {
-        if let Some(native) = &native {
-            // The recording flow leaves foreign titlebar buttons on the
-            // hidden window (see `restore_borderless_style`); strip them
-            // before the window is visible again.
-            platform::restore_borderless_style(native);
-            platform::show_native(native);
-            tracing::info!("main window shown");
+    let _ = main.update(cx, |view, _, cx| {
+        if reset_target {
+            view.show_recorder(cx);
+            view.clear_target(cx);
         }
-        // The unit-3 macOS 26 display-link repair, and the reason a window
-        // hidden before its FIRST paint reshows as nothing at all: AppKit
-        // reports it visible (alpha 1, on the active Space) but it has no
-        // backing surface and the frozen link never delivers one. Kick it and
-        // ask for a frame, the `open_settings` recipe.
-        cx.update(|cx| {
-            main.update(cx, |_, window, cx| {
-                platform::kick_display_link(window);
-                cx.notify();
-                window.refresh();
-            })
-            .ok();
-        });
-        // `ShowCapWindow::show` ends with `sync_macos_dock_visibility` for
-        // every window that `activates_dock()`, and Main is one. Scheduled
-        // *after* the window is on screen, or the policy would be computed
-        // from a still-hidden window. An Accessory app also has no menu bar,
-        // so the sync's `cx.activate(true)` is what brings both back.
-        cx.update(crate::menus::schedule_dock_sync);
-    })
-    .detach();
+    });
+    crate::menus::schedule_dock_sync(cx);
 }
 
 /// Re-assert the main window's borderless style mask after an operation that
@@ -1790,7 +1740,7 @@ pub fn handle_dock_reopen(cx: &mut App) {
                 .detach();
             });
         }
-        None => show_main_window(cx),
+        None => crate::library_window::open(cx),
     }
     cx.activate(true);
 }

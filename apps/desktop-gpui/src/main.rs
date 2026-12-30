@@ -657,8 +657,8 @@ fn main() {
                     },
                     is_resizable: false,
                     is_minimizable: cfg!(target_os = "windows"),
-                    focus: !first_run && !login_launch,
-                    show: !first_run && !login_launch,
+                    focus: false,
+                    show: false,
                     ..Default::default()
                 },
                 {
@@ -677,15 +677,8 @@ fn main() {
         .detach();
 
         app_windows::init(window_handle, session, cx);
-        // A login launch starts in the background when a tray can show Cap's
-        // icon; the tray opens the window again if none does.
         #[cfg(target_os = "linux")]
-        if login_item::launched_at_login()
-            && crate::store::has_completed_onboarding()
-            && tray::start_hidden_at_login(cx)
-        {
-            app_windows::hide_main_window(cx);
-        }
+        app_windows::hide_main_window(cx);
         power::install(cx);
         #[cfg(target_os = "linux")]
         linux_session_end::install(cx);
@@ -817,9 +810,8 @@ fn main() {
                 }
                 tracing::info!(
                     number = platform::window_number(window),
-                    "main window opened"
+                    "main window state host initialized"
                 );
-                after_first_frame(window, cx);
                 view.start_enumeration(window, cx);
                 view.start_recovery_check(window, cx);
                 // The AppKit work below must not run inside this update:
@@ -830,6 +822,8 @@ fn main() {
                 platform::native_window(window)
             })
             .expect("failed to start device enumeration");
+
+        capture_startup(cx);
 
         // Before the launch thumbnail sweep can reach ReplayKit, which would
         // otherwise add the standard titlebar buttons next to the hand-drawn
@@ -1085,13 +1079,6 @@ fn main() {
                     view.auto_open_overlay(kind, window, cx)
                 })
                 .expect("failed to arm the target overlay");
-        }
-        // Under the dev loop the app relaunches on every save; activating
-        // would yank focus from the code editor each time. The restored
-        // windows come forward with `orderFrontRegardless` instead, and the
-        // main window floats at panel level 100 regardless of activation.
-        if !dev_restore::enabled() {
-            cx.activate(true);
         }
     });
     runtime.shutdown_background();

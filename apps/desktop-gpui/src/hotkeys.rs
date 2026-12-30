@@ -23,7 +23,7 @@ use global_hotkey::{
     GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
     hotkey::{Code, HotKey, Modifiers},
 };
-use gpui::{App, Global, PromptButton, PromptLevel};
+use gpui::{App, Global};
 
 use crate::{
     app_windows,
@@ -1703,32 +1703,14 @@ fn start_from_hotkey(mode: Mode, cx: &mut App) {
             cx.update(|cx| start_now(main, mode, target, cx));
             return;
         }
-        // The Tauri dialog, word for word
-        // (`confirm_direct_recording_without_microphone`). gpui prompts are
-        // window sheets rather than free-standing alerts, so the main window
-        // comes forward to host it.
-        let receiver = cx.update(|cx| {
-            app_windows::show_main_window(cx);
-            cx.activate(true);
-            main.update(cx, |_, window, cx| {
-                window.prompt(
-                    PromptLevel::Warning,
-                    tr::main::mic_warning::title(),
-                    Some(tr::dialog::no_microphone_body()),
-                    &[
-                        PromptButton::ok(tr::main::mic_warning::record_without()),
-                        PromptButton::cancel(tr::common::cancel()),
-                    ],
-                    cx,
-                )
-            })
-        });
-        let Ok(receiver) = receiver else {
-            return;
-        };
-        // `receiver.await.unwrap_or(false)`: a dismissed sheet records
-        // nothing.
-        if receiver.await == Ok(0) {
+        crate::platform::activate_app();
+        if crate::platform::confirm_dialog(
+            tr::main::mic_warning::title(),
+            tr::dialog::no_microphone_body(),
+            tr::main::mic_warning::record_without(),
+            tr::common::cancel(),
+            true,
+        ) {
             if unselected {
                 crate::main_window::remember_microphone_off(true);
             }

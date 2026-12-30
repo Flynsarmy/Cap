@@ -116,6 +116,12 @@ recording = { text = "Recording", context = "Stands in for a hidden recording ti
 rename_blocked = "Turn off streaming mode to rename."
 screenshot = { text = "Screenshot", context = "Stands in for a hidden screenshot title in streaming mode, followed by a short code, for example Screenshot 7KQ2." }
 
+[tray.capture]
+title = "Capture"
+camera = "Camera"
+microphone = "Microphone"
+system_audio = "System Audio"
+
 [tray.mode]
 instant = { text = "Instant", context = "Recording mode name." }
 screenshot = { text = "Screenshot", context = "Recording mode name." }

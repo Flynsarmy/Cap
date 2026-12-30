@@ -2298,6 +2298,15 @@ impl SettingsWindow {
                     }),
             )
             .child(self.render_nav(cx))
+            .child(
+                div()
+                    .id("settings-version")
+                    .px(px(SIDEBAR_PADDING_X + 6.))
+                    .py(px(10.))
+                    .text_size(px(12.))
+                    .text_color(theme.settings_muted())
+                    .child(tr::tray::version(crate::menus::app_version())),
+            )
     }
 
     fn render_profile(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -6139,10 +6148,8 @@ fn shows_dock_row() -> bool {
     cfg!(target_os = "macos")
 }
 
-/// Linux always hides the main window when a recording starts: its
-/// clean-capture flow depends on it, so "Minimise" would change nothing.
 fn shows_main_window_start_row() -> bool {
-    cfg!(any(target_os = "macos", windows))
+    false
 }
 
 mod annotate_page;
@@ -6291,7 +6298,7 @@ mod tests {
 
     #[test]
     fn main_window_start_row_shows_only_where_minimise_works() {
-        assert_eq!(shows_main_window_start_row(), !cfg!(target_os = "linux"));
+        assert!(!shows_main_window_start_row());
     }
 
     fn offered(ceiling: FrameRateCeiling) -> Vec<StudioFrameRate> {

@@ -705,7 +705,7 @@ fn list_cameras_with_previous(previous: &[CameraOption]) -> Vec<CameraOption> {
 }
 
 impl CameraOption {
-    fn same_device(&self, other: &Self) -> bool {
+    pub(crate) fn same_device(&self, other: &Self) -> bool {
         self.device_id == other.device_id
             && self.model_id == other.model_id
             && self.label == other.label

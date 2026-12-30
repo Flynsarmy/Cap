@@ -936,6 +936,7 @@ fn row(entry: &Entry, place: &str, tray: &mut Tray, actions: &mut HashMap<i32, A
             title,
             item,
             enabled,
+            checked,
             icon,
             accelerator,
         } => {
@@ -949,12 +950,13 @@ fn row(entry: &Entry, place: &str, tray: &mut Tray, actions: &mut HashMap<i32, A
             // State is text, as the mode rows are on Windows: GNOME's
             // AppIndicator draws dbusmenu's radio and checkmark toggles as
             // nothing at all.
-            let label =
-                if *item == Some(TrayItem::StreamingMode) && crate::streaming_mode::enabled() {
-                    format!("\u{2713} {title}")
-                } else {
-                    title.clone()
-                };
+            let is_checked = checked.unwrap_or(false)
+                || (*item == Some(TrayItem::StreamingMode) && crate::streaming_mode::enabled());
+            let label = if is_checked {
+                format!("\u{2713} {title}")
+            } else {
+                title.clone()
+            };
             if enabled && let Some(item) = item {
                 actions.insert(id, Action::Tray(item.clone()));
             }
